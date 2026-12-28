@@ -1,13 +1,19 @@
 [project]
 name = "transcribe"
 version = "0.1.0"
-description = "Add your description here"
+description = "HTTP service that transcribes media files with Whisper"
 readme = "README.md"
 authors = [
     { name = "Travis Zhang", email = "wr.zhang25@gmail.com" }
 ]
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "fastapi>=0.169.1",
+    "openai-whisper>=20250625",
+    "python-multipart>=0.0.37",
+    "torch>=2.16.0",
+    "uvicorn>=0.58.0",
+]
 
 [project.scripts]
 transcribe = "transcribe:main"
@@ -15,3 +21,29 @@ transcribe = "transcribe:main"
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14.0"]
 build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not integration' --strict-markers"
+markers = [
+    "integration: downloads and runs a real Whisper model",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+# Linux wheels on PyPI bundle CUDA (several GB). Remove this source to run on an NVIDIA GPU.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.2",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]
