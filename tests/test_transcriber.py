@@ -11,6 +11,8 @@ from transcribe.transcriber import InvalidMediaError, Segment, WhisperTranscribe
 
 
 class StubModel:
+    """模拟 Whisper 模型：记录调用参数并返回固定结果。"""
+
     device = SimpleNamespace(type="cpu")
 
     def __init__(self) -> None:
@@ -27,12 +29,14 @@ class StubModel:
 
 @pytest.fixture
 def model(monkeypatch: pytest.MonkeyPatch) -> StubModel:
+    """用模拟模型替换真实模型，避免下载和加载。"""
     stub = StubModel()
     monkeypatch.setattr("whisper.load_model", lambda name, device=None: stub)
     return stub
 
 
 def write_wav(path: Path, seconds: float) -> Path:
+    """生成指定时长的静音 WAV 文件。"""
     with wave.open(str(path), "wb") as wav:
         wav.setnchannels(1)
         wav.setsampwidth(2)
@@ -42,6 +46,7 @@ def write_wav(path: Path, seconds: float) -> Path:
 
 
 def test_transcribes_audio(model: StubModel, tmp_path: Path) -> None:
+    """正确整理转写结果，并把参数传给模型。"""
     path = write_wav(tmp_path / "upload", seconds=1)
 
     result = WhisperTranscriber("tiny").transcribe(path, "en")
@@ -56,6 +61,8 @@ def test_transcribes_audio(model: StubModel, tmp_path: Path) -> None:
 
 
 def test_extracts_audio_from_video(model: StubModel, tmp_path: Path) -> None:
+    """能从视频文件中提取音频。"""
+    # 生成一段 1 秒的测试视频，包含纯色画面和正弦波音轨
     path = tmp_path / "video.mp4"
     subprocess.run(
         ["ffmpeg", "-v", "error"]
@@ -71,6 +78,7 @@ def test_extracts_audio_from_video(model: StubModel, tmp_path: Path) -> None:
 
 
 def test_rejects_non_media_file(model: StubModel, tmp_path: Path) -> None:
+    """拒绝非音视频文件。"""
     path = tmp_path / "upload"
     path.write_text("not a media file")
 
@@ -81,6 +89,7 @@ def test_rejects_non_media_file(model: StubModel, tmp_path: Path) -> None:
 
 
 def test_rejects_media_without_samples(model: StubModel, tmp_path: Path) -> None:
+    """拒绝没有音频内容的文件。"""
     path = write_wav(tmp_path / "upload", seconds=0)
 
     with pytest.raises(InvalidMediaError):
@@ -90,6 +99,7 @@ def test_rejects_media_without_samples(model: StubModel, tmp_path: Path) -> None
 
 
 def test_requires_ffmpeg(model: StubModel, monkeypatch: pytest.MonkeyPatch) -> None:
+    """找不到 ffmpeg 时报错。"""
     monkeypatch.setenv("PATH", "")
 
     with pytest.raises(RuntimeError, match="ffmpeg"):

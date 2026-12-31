@@ -1,17 +1,26 @@
+"""服务配置，可通过环境变量覆盖默认值。"""
+
 import os
 from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
 class Settings:
+    """服务运行配置。"""
+
+    # Whisper 模型名称，或本地模型文件的路径
     model: str = "turbo"
+    # 推理设备，如 cpu、cuda；为 None 时自动选择
     device: str | None = None
+    # 上传文件的大小上限，单位为 MB
     max_upload_mb: int = 500
+    # 监听地址和端口，默认只允许本机访问
     host: str = "127.0.0.1"
     port: int = 8000
 
     @classmethod
     def from_env(cls) -> "Settings":
+        """从 TRANSCRIBE_ 开头的环境变量读取配置。"""
         env = os.environ
         return cls(
             model=env.get("TRANSCRIBE_MODEL", cls.model),

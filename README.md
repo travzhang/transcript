@@ -1,0 +1,194 @@
+# transcribe
+
+一个在本地运行的语音转文字 HTTP 服务。上传音频或视频文件，即可获得识别出的文字、语言和带时间戳的分段结果。
+
+- 基于 [OpenAI Whisper](https://github.com/openai/whisper) 在本机完成识别，文件无需上传到第三方服务
+- 支持 ffmpeg 能解码的常见音视频格式，如 mp3、m4a、wav、mp4
+- 可自动识别语言，也可手动指定
+- 自带网页调试界面，可以直接在浏览器里上传文件试用
+
+## 快速开始
+
+### 1. 安装依赖
+
+需要先安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 和 [ffmpeg](https://ffmpeg.org/)。项目使用 Python 3.12，如果本机没有，uv 会自动下载。
+
+macOS（使用 Homebrew）：
+
+```bash
+brew install uv ffmpeg
+```
+
+Ubuntu / Debian：
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+sudo apt-get install ffmpeg
+```
+
+### 2. 获取代码并安装项目依赖
+
+```bash
+git clone https://github.com/travzhang/transcript.git
+cd transcript
+uv sync
+```
+
+### 3. 启动服务
+
+```bash
+uv run transcribe
+```
+
+首次启动时会自动下载 Whisper 模型（默认的 `turbo` 模型约 1.6 GB），请耐心等待。模型保存在 `~/.cache/whisper`，之后启动无需重新下载。终端出现 `Uvicorn running on http://127.0.0.1:8000` 即表示启动成功，按 `Ctrl+C` 停止服务。
+
+如果只想快速体验，可以先用体积更小的 `tiny` 模型：
+
+```bash
+TRANSCRIBE_MODEL=tiny uv run transcribe
+```
+
+### 4. 试用
+
+在浏览器中打开 <http://127.0.0.1:8000/docs>，展开 `POST /transcriptions`，点击 **Try it out**，选择文件后点击 **Execute** 即可看到结果。
+
+也可以在另一个终端里用命令行调用，项目自带了一段英文示例音频：
+
+```bash
+curl -F "file=@tests/fixtures/speech.m4a" http://127.0.0.1:8000/transcriptions
+```
+
+## 接口说明
+
+### `GET /health`
+
+检查服务是否正常运行。
+
+```bash
+curl http://127.0.0.1:8000/health
+```
+
+```json
+{"status": "ok"}
+```
+
+### `POST /transcriptions`
+
+转写音频或视频文件。请求格式为 `multipart/form-data`，接口会在转写完成后一次性返回结果。
+
+| 参数 | 必填 | 说明 |
+| --- | --- | --- |
+| `file` | 是 | 音频或视频文件 |
+| `language` | 否 | 语言代码，如 `zh`（中文）、`en`（英文）、`ja`（日文）。不填则自动识别 |
+
+指定语言的示例：
+
+```bash
+curl -F "file=@meeting.mp3" -F "language=zh" http://127.0.0.1:8000/transcriptions
+```
+
+返回示例（使用 `tiny` 模型转写示例音频）：
+
+```json
+{
+  "text": "the quick brown fox jumps over the lazy dog.",
+  "language": "en",
+  "duration": 2.671,
+  "segments": [
+    {
+      "start": 0.0,
+      "end": 2.48,
+      "text": "the quick brown fox jumps over the lazy dog."
+    }
+  ]
+}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `text` | 完整的识别文本 |
+| `language` | 识别出或指定的语言代码 |
+| `duration` | 音频总时长，单位为秒 |
+| `segments` | 分段结果列表 |
+| `segments[].start` | 该段的开始时间，单位为秒 |
+| `segments[].end` | 该段的结束时间，单位为秒 |
+| `segments[].text` | 该段的识别文本 |
+
+### 错误码
+
+| 状态码 | 原因 |
+| --- | --- |
+| `400` | 文件为空，或文件中没有可解码的音频 |
+| `413` | 文件超过大小限制 |
+| `422` | 未上传文件，或语言代码不受支持 |
+
+错误信息位于返回内容的 `detail` 字段中：
+
+```json
+{"detail": "文件为空"}
+```
+
+## 配置
+
+通过环境变量修改配置，例如：
+
+```bash
+TRANSCRIBE_MODEL=small TRANSCRIBE_PORT=9000 uv run transcribe
+```
+
+| 环境变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `TRANSCRIBE_MODEL` | `turbo` | Whisper 模型名称，也可以填写本地模型文件的路径 |
+| `TRANSCRIBE_DEVICE` | 自动选择 | 推理设备，如 `cpu`、`cuda`。默认在 CUDA 可用时使用 GPU，否则使用 CPU |
+| `TRANSCRIBE_MAX_UPLOAD_MB` | `500` | 上传文件的大小上限，单位为 MB |
+| `TRANSCRIBE_HOST` | `127.0.0.1` | 监听地址。默认只允许本机访问，设为 `0.0.0.0` 可允许其他设备访问 |
+| `TRANSCRIBE_PORT` | `8000` | 监听端口 |
+
+### 选择模型
+
+可选的多语言模型有 `tiny`、`base`、`small`、`medium`、`large` 和 `turbo`。一般来说，模型越大识别越准确，占用的内存越多、速度也越慢。默认的 `turbo` 是 `large-v3` 的加速版本，兼顾速度和准确度。
+
+带 `.en` 后缀的模型（如 `base.en`）只支持英文，转写中文时请选择不带该后缀的模型。
+
+### 在 Linux 上使用 NVIDIA GPU
+
+为了减小安装体积，项目在 Linux 上默认安装 CPU 版的 PyTorch。如需使用 NVIDIA GPU：
+
+1. 删除 `pyproject.toml` 中 `[tool.uv.sources]` 及其下方的 `torch = ...` 这一行
+2. 执行 `uv lock` 更新依赖锁定文件
+3. 执行 `uv sync` 重新安装依赖
+
+## 注意事项
+
+- 服务同一时间只处理一个转写任务，其他请求会排队等待。
+- 长音频或大模型可能需要较长时间，调用方请适当调大超时时间。
+- 服务没有身份验证。如需开放给其他设备访问，请仅在可信网络中使用，或在前面加一层带鉴权的反向代理。
+- 上传的文件会暂存到临时目录，处理结束后自动删除。
+
+## 项目结构
+
+```text
+src/transcribe/
+├── __init__.py           # 启动入口
+├── app.py                # HTTP 接口
+├── config.py             # 配置读取
+└── transcriber.py        # Whisper 转写逻辑
+tests/
+├── fixtures/             # 测试用的示例音频
+├── test_app.py           # 接口测试
+├── test_transcriber.py   # 转写逻辑测试
+└── test_integration.py   # 使用真实模型的集成测试
+.github/workflows/ci.yml  # GitHub Actions 自动检查流程
+pyproject.toml            # 项目依赖和工具配置
+```
+
+## 开发
+
+```bash
+uv run pytest                  # 运行单元测试（需要已安装 ffmpeg）
+uv run pytest -m integration   # 运行集成测试，会下载并运行 tiny 模型
+uv run ruff check              # 代码检查
+uv run ruff format             # 格式化代码
+```
+
+推送到 `main` 分支或提交 Pull Request 时，GitHub Actions 会自动执行以上检查和测试。

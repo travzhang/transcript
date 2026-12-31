@@ -1,4 +1,4 @@
-# Python-generated files
+# Python 生成的文件
 __pycache__/
 *.py[oc]
 build/
@@ -6,5 +6,5 @@ dist/
 wheels/
 *.egg-info
 
-# Virtual environments
+# 虚拟环境
 .venv

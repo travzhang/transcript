@@ -1,7 +1,7 @@
 [project]
 name = "transcribe"
 version = "0.1.0"
-description = "HTTP service that transcribes media files with Whisper"
+description = "使用 Whisper 将音视频文件转写为文字的 HTTP 服务"
 readme = "README.md"
 authors = [
     { name = "Travis Zhang", email = "wr.zhang25@gmail.com" }
@@ -24,15 +24,17 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# 默认跳过集成测试，运行集成测试需加 -m integration
 addopts = "-m 'not integration' --strict-markers"
 markers = [
-    "integration: downloads and runs a real Whisper model",
+    "integration: 下载并运行真实的 Whisper 模型",
 ]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
-# Linux wheels on PyPI bundle CUDA (several GB). Remove this source to run on an NVIDIA GPU.
+# PyPI 上的 Linux 版 torch 自带 CUDA（体积达数 GB），这里默认安装 CPU 版。
+# 如需在 NVIDIA GPU 上运行，请删除下面的 [tool.uv.sources] 配置，再执行 uv lock。
 [tool.uv.sources]
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 

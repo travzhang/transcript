@@ -11,6 +11,7 @@ SPEECH = Path(__file__).parent / "fixtures" / "speech.m4a"
 
 @pytest.mark.integration
 def test_transcribes_real_speech() -> None:
+    """使用真实的 Whisper tiny 模型转写一段英文语音。"""
     with TestClient(create_app(Settings(model="tiny", device="cpu"))) as client:
         with SPEECH.open("rb") as file:
             response = client.post("/transcriptions", files={"file": file})

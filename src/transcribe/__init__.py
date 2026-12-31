@@ -1,4 +1,5 @@
 def main() -> None:
+    """读取环境变量中的配置并启动 HTTP 服务。"""
     import uvicorn
 
     from transcribe.app import create_app
