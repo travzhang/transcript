@@ -24,6 +24,8 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# 让测试可以直接导入 scripts 文件夹里的脚本
+pythonpath = ["scripts"]
 # 默认跳过集成测试，运行集成测试需加 -m integration
 addopts = "-m 'not integration' --strict-markers"
 markers = [

@@ -6,6 +6,7 @@
 - 在搭载 Apple 芯片的 Mac 上自动使用 GPU 加速
 - 支持 ffmpeg 能解码的常见音视频格式，如 mp3、m4a、wav、mp4
 - 可自动识别语言，也可手动指定
+- 支持通过 SSE 逐段返回结果，并可限制每段文字的长度
 - 自带网页调试界面，可以直接在浏览器里上传文件试用
 
 ## 快速开始
@@ -81,6 +82,7 @@ curl http://127.0.0.1:8000/health
 | --- | --- | --- |
 | `file` | 是 | 音频或视频文件 |
 | `language` | 否 | 语言代码，如 `zh`（中文）、`en`（英文）、`ja`（日文）。不填则自动识别 |
+| `max_length` | 否 | 每段文字的最大字符数，默认为 `0`，即不限制。详见[限制每段长度](#限制每段长度) |
 
 指定语言的示例：
 
@@ -115,13 +117,61 @@ curl -F "file=@meeting.mp3" -F "language=zh" http://127.0.0.1:8000/transcription
 | `segments[].end` | 该段的结束时间，单位为秒 |
 | `segments[].text` | 该段的识别文本 |
 
+### `POST /transcriptions/stream`
+
+通过 SSE（Server-Sent Events）逐段返回结果，不必等整个文件转写完成。参数与 `/transcriptions` 相同，只是 `max_length` 默认为 `16`。
+
+```bash
+curl -N -F "file=@tests/fixtures/speech.m4a" http://127.0.0.1:8000/transcriptions/stream
+```
+
+返回示例：
+
+```text
+event: start
+data: {"language": "en", "duration": 2.671}
+
+event: segment
+data: {"start": 0.0, "end": 0.8, "text": "the quick brown"}
+
+event: segment
+data: {"start": 0.8, "end": 1.54, "text": "fox jumps over"}
+
+event: segment
+data: {"start": 1.54, "end": 2.4, "text": "the lazy dog."}
+
+event: end
+data: {"text": "the quick brown fox jumps over the lazy dog."}
+```
+
+| 事件 | 说明 |
+| --- | --- |
+| `start` | 开始转写，包含语言和音频总时长 |
+| `segment` | 一段识别结果，字段与 `segments[]` 相同 |
+| `end` | 转写完成，包含完整的识别文本 |
+| `error` | 转写中途失败，错误信息位于 `detail` 字段。之后不会再有其他事件 |
+
+- 模型每次处理最多 30 秒音频，因此分段会一批一批地到达，而不是逐字返回。
+- 等待时间较长时，服务会每 15 秒发送一行以 `:` 开头的注释来保持连接，客户端忽略即可。
+- 客户端断开连接后，服务会停止转写该文件。
+- 浏览器自带的 `EventSource` 只支持 GET 请求，无法上传文件，网页中请使用 `fetch` 读取响应流。
+
+### 限制每段长度
+
+`max_length` 按字符计数，而不是按字节：一个汉字、假名、字母、标点或空格都算 1 个字符。例如 `16` 表示日语每段最多 16 个字，英语则大约只有 3 个单词，建议设为 `42` 左右。
+
+这是 whisper.cpp 的实验性功能，只按长度切分，不考虑语义：
+
+- 中文、日语等单词间没有空格的语言，可能会在词语中间切开，标点也可能出现在下一段开头。
+- 英语等语言只在空格处切分，因此单个较长的单词可能超出限制。
+
 ### 错误码
 
 | 状态码 | 原因 |
 | --- | --- |
 | `400` | 文件为空，或文件中没有可解码的音频 |
 | `413` | 文件超过大小限制 |
-| `422` | 未上传文件，或语言代码不受支持 |
+| `422` | 未上传文件，或参数无效，如语言代码不受支持 |
 
 错误信息位于返回内容的 `detail` 字段中：
 
@@ -131,7 +181,14 @@ curl -F "file=@meeting.mp3" -F "language=zh" http://127.0.0.1:8000/transcription
 
 ## 用脚本批量转写并保存为 JSON
 
-`scripts/transcribe_to_json.py` 会调用 `/transcriptions` 接口，把每个文件的识别结果保存为单独的 JSON 文件，例如 `meeting.mp3` 对应 `meeting.json`。使用前请先启动服务。
+`scripts` 文件夹中有两个脚本，都会把每个文件的识别结果保存为单独的 JSON 文件，例如 `meeting.mp3` 对应 `meeting.json`。使用前请先启动服务。
+
+| 脚本 | 调用的接口 | 特点 |
+| --- | --- | --- |
+| `transcribe_to_json.py` | `/transcriptions` | 等每个文件转写完成后保存结果 |
+| `transcribe_stream_to_json.py` | `/transcriptions/stream` | 边转写边打印识别出的分段，完成后保存结果 |
+
+两个脚本的参数和 JSON 格式相同，只是每段长度的默认值不同。
 
 ```bash
 # 转写单个文件，结果保存到 output/meeting.json
@@ -143,6 +200,9 @@ uv run scripts/transcribe_to_json.py meeting.mp3 -o results -l zh
 # 转写多个文件，或某个文件夹里的全部音视频文件
 uv run scripts/transcribe_to_json.py a.mp3 b.mp4
 uv run scripts/transcribe_to_json.py recordings/
+
+# 实时查看识别结果，每段最多 20 个字符
+uv run scripts/transcribe_stream_to_json.py meeting.mp3 -l ja -m 20
 ```
 
 | 参数 | 默认值 | 说明 |
@@ -150,8 +210,9 @@ uv run scripts/transcribe_to_json.py recordings/
 | `路径` | 必填 | 一个或多个文件或文件夹。传入文件夹时只处理其中常见格式的音视频文件，不包含子文件夹 |
 | `-o`, `--output` | `output` | 保存 JSON 的文件夹，不存在时自动创建 |
 | `-l`, `--language` | 自动识别 | 语言代码，如 `zh`、`en` |
+| `-m`, `--max-length` | 普通脚本为 `0`，流式脚本为 `16` | 每段文字的最大字符数，`0` 表示不限制 |
 | `--url` | `http://127.0.0.1:8000` | 服务地址，默认值会跟随 `TRANSCRIBE_HOST` 和 `TRANSCRIBE_PORT` |
-| `--timeout` | 不限时 | 等待响应的超时秒数 |
+| `--timeout` | 不限时 | 等待服务返回数据的超时秒数 |
 
 输出文件夹里已有的同名 JSON 文件会被覆盖。某个文件转写失败时，脚本会打印错误并继续处理其余文件，最后以非零状态码退出。
 
@@ -200,20 +261,22 @@ GGML_CUDA=1 uv sync --reinstall-package pywhispercpp --no-binary-package pywhisp
 
 ```text
 src/transcribe/
-├── __init__.py                 # 启动入口
-├── app.py                      # HTTP 接口
-├── config.py                   # 配置读取
-└── transcriber.py              # Whisper 转写逻辑
+├── __init__.py                   # 启动入口
+├── app.py                        # HTTP 接口
+├── config.py                     # 配置读取
+└── transcriber.py                # Whisper 转写逻辑
 scripts/
-└── transcribe_to_json.py       # 调用接口并把结果保存为 JSON
+├── common.py                     # 两个脚本共用的逻辑
+├── transcribe_to_json.py         # 调用普通接口并把结果保存为 JSON
+└── transcribe_stream_to_json.py  # 调用 SSE 接口，实时打印并保存结果
 tests/
-├── fixtures/                   # 测试用的示例音频
-├── test_app.py                 # 接口测试
-├── test_transcriber.py         # 转写逻辑测试
-├── test_transcribe_to_json.py  # 脚本测试
-└── test_integration.py         # 使用真实模型的集成测试
-.github/workflows/ci.yml        # GitHub Actions 自动检查流程
-pyproject.toml                  # 项目依赖和工具配置
+├── fixtures/                     # 测试用的示例音频
+├── test_app.py                   # 接口测试
+├── test_transcriber.py           # 转写逻辑测试
+├── test_scripts.py               # 脚本测试
+└── test_integration.py           # 使用真实模型的集成测试
+.github/workflows/ci.yml          # GitHub Actions 自动检查流程
+pyproject.toml                    # 项目依赖和工具配置
 ```
 
 ## 开发

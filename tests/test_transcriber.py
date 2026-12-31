@@ -1,5 +1,10 @@
+import asyncio
 import subprocess
+import threading
+import time
 import wave
+from collections.abc import Callable
+from contextlib import aclosing
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -9,6 +14,9 @@ import pytest
 from transcribe.transcriber import (
     InvalidMediaError,
     Segment,
+    StreamEnd,
+    StreamEvent,
+    StreamStart,
     WhisperTranscriber,
     resolve_model,
 )
@@ -21,11 +29,16 @@ class StubWhisper:
 
     def __init__(self) -> None:
         self.calls: list[tuple[np.ndarray, SimpleNamespace]] = []
+        self.detections: list[np.ndarray] = []
         self.context_params = SimpleNamespace(use_gpu=True)
         self.multilingual = True
         self.code = 0
         # 每项依次为开始时间、结束时间（单位均为 10 毫秒）和文本
         self.segments = [(0, 100, b" hello world")]
+        self.finished_segments = 0
+        # 设为 True 时，输出全部分段后继续推理，直到被取消
+        self.endless = False
+        self.aborted = threading.Event()
 
     def whisper_context_default_params(self) -> SimpleNamespace:
         return self.context_params
@@ -42,13 +55,34 @@ class StubWhisper:
         return int(self.multilingual)
 
     def whisper_full_default_params(self, strategy: int) -> SimpleNamespace:
-        return SimpleNamespace()
+        return SimpleNamespace(detect_language=False)
+
+    def assign_new_segment_callback(
+        self, params: SimpleNamespace, callback: Callable[[object, int], None]
+    ) -> None:
+        params.on_new_segments = callback
+
+    def assign_abort_callback(
+        self, params: SimpleNamespace, callback: Callable[[], bool]
+    ) -> None:
+        params.should_abort = callback
 
     def whisper_full(
         self, context: object, params: SimpleNamespace, audio: np.ndarray, size: int
     ) -> int:
         assert size == audio.size
+        if params.detect_language:
+            self.detections.append(audio)
+            return self.code
         self.calls.append((audio, params))
+        for count in range(1, len(self.segments) + 1):
+            self.finished_segments = count
+            params.on_new_segments(context, 1)
+        while self.endless:
+            if params.should_abort():
+                self.aborted.set()
+                return -9
+            time.sleep(0.001)
         return self.code
 
     def whisper_full_lang_id(self, context: object) -> int:
@@ -58,7 +92,7 @@ class StubWhisper:
         return {1: "zh"}[language_id]
 
     def whisper_full_n_segments(self, context: object) -> int:
-        return len(self.segments)
+        return self.finished_segments
 
     def whisper_full_get_segment_t0(self, context: object, index: int) -> int:
         return self.segments[index][0]
@@ -120,8 +154,21 @@ def test_detects_language(whisper: StubWhisper, model: str, tmp_path: Path) -> N
     result = WhisperTranscriber(model).transcribe(path)
 
     assert result.language == "zh"
+    assert len(whisper.detections) == 1
     [(_, params)] = whisper.calls
-    assert params.language == ""
+    assert params.language == "zh"
+
+
+def test_detects_language_from_beginning(
+    whisper: StubWhisper, model: str, tmp_path: Path
+) -> None:
+    """只用开头 30 秒识别语言，转写时仍使用完整音频。"""
+    path = write_wav(tmp_path / "upload", seconds=31)
+
+    WhisperTranscriber(model).transcribe(path)
+
+    assert [audio.size for audio in whisper.detections] == [30 * 16000]
+    assert [audio.size for audio, _ in whisper.calls] == [31 * 16000]
 
 
 @pytest.mark.parametrize("language", [None, "zh"])
@@ -135,6 +182,7 @@ def test_english_only_model(
     result = WhisperTranscriber(model).transcribe(path, language)
 
     assert result.language == "en"
+    assert whisper.detections == []
     [(_, params)] = whisper.calls
     assert params.language == "en"
 
@@ -152,6 +200,102 @@ def test_joins_segments(whisper: StubWhisper, model: str, tmp_path: Path) -> Non
     result = WhisperTranscriber(model).transcribe(path)
 
     assert result.text == "hello world你好"
+    assert [segment.text for segment in result.segments] == ["hello", "world", "你好"]
+
+
+@pytest.mark.parametrize(("language", "split_on_word"), [("ja", False), ("en", True)])
+def test_limits_segment_length(
+    whisper: StubWhisper,
+    model: str,
+    tmp_path: Path,
+    language: str,
+    split_on_word: bool,
+) -> None:
+    """限制每段长度；只有单词间有空格的语言才按单词切分。"""
+    path = write_wav(tmp_path / "upload", seconds=1)
+
+    WhisperTranscriber(model).transcribe(path, language, max_length=16)
+
+    [(_, params)] = whisper.calls
+    assert params.max_len == 16
+    assert params.token_timestamps is True
+    assert params.split_on_word is split_on_word
+
+
+def test_does_not_limit_segment_length_by_default(
+    whisper: StubWhisper, model: str, tmp_path: Path
+) -> None:
+    """默认不限制每段长度。"""
+    path = write_wav(tmp_path / "upload", seconds=1)
+
+    WhisperTranscriber(model).transcribe(path)
+
+    [(_, params)] = whisper.calls
+    assert not hasattr(params, "max_len")
+
+
+def test_streams_events(whisper: StubWhisper, model: str, tmp_path: Path) -> None:
+    """依次返回开始事件、各个分段和结束事件。"""
+    whisper.segments = [(0, 50, b" hello"), (50, 100, b" world")]
+    path = write_wav(tmp_path / "upload", seconds=1)
+
+    async def collect() -> list[StreamEvent]:
+        return [event async for event in WhisperTranscriber(model).stream(path)]
+
+    assert asyncio.run(collect()) == [
+        StreamStart(language="zh", duration=1.0),
+        Segment(start=0.0, end=0.5, text="hello"),
+        Segment(start=0.5, end=1.0, text="world"),
+        StreamEnd(text="hello world"),
+    ]
+
+
+def test_stream_rejects_invalid_file_immediately(
+    whisper: StubWhisper, model: str, tmp_path: Path
+) -> None:
+    """文件无效时在返回迭代器之前就报错。"""
+    path = tmp_path / "upload"
+    path.write_text("not a media file")
+
+    with pytest.raises(InvalidMediaError):
+        WhisperTranscriber(model).stream(path)
+
+
+def test_stream_reports_inference_failure(
+    whisper: StubWhisper, model: str, tmp_path: Path
+) -> None:
+    """推理失败时，异常会传给读取事件的一方。"""
+    whisper.code = -6
+    path = write_wav(tmp_path / "upload", seconds=1)
+
+    async def consume() -> None:
+        async for _ in WhisperTranscriber(model).stream(path):
+            pass
+
+    with pytest.raises(RuntimeError, match="-6"):
+        asyncio.run(consume())
+
+
+def test_closing_stream_stops_inference(
+    whisper: StubWhisper, model: str, tmp_path: Path
+) -> None:
+    """推理未完成就能收到分段；提前关闭时停止推理，之后仍可继续转写。"""
+    whisper.endless = True
+    path = write_wav(tmp_path / "upload", seconds=1)
+    transcriber = WhisperTranscriber(model)
+
+    async def read_first_segment() -> None:
+        async with aclosing(transcriber.stream(path)) as events:
+            async for event in events:
+                if isinstance(event, Segment):
+                    assert not whisper.aborted.is_set()
+                    return
+
+    asyncio.run(read_first_segment())
+
+    assert whisper.aborted.wait(timeout=5)
+    whisper.endless = False
+    assert transcriber.transcribe(path).text == "hello world"
 
 
 def test_limits_timestamps_to_duration(
