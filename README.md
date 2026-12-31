@@ -128,6 +128,32 @@ curl -F "file=@meeting.mp3" -F "language=zh" http://127.0.0.1:8000/transcription
 {"detail": "文件为空"}
 ```
 
+## 用脚本批量转写并保存为 JSON
+
+`scripts/transcribe_to_json.py` 会调用 `/transcriptions` 接口，把每个文件的识别结果保存为单独的 JSON 文件，例如 `meeting.mp3` 对应 `meeting.json`。使用前请先启动服务。
+
+```bash
+# 转写单个文件，结果保存到 output/meeting.json
+uv run scripts/transcribe_to_json.py meeting.mp3
+
+# 指定输出文件夹和语言
+uv run scripts/transcribe_to_json.py meeting.mp3 -o results -l zh
+
+# 转写多个文件，或某个文件夹里的全部音视频文件
+uv run scripts/transcribe_to_json.py a.mp3 b.mp4
+uv run scripts/transcribe_to_json.py recordings/
+```
+
+| 参数 | 默认值 | 说明 |
+| --- | --- | --- |
+| `路径` | 必填 | 一个或多个文件或文件夹。传入文件夹时只处理其中常见格式的音视频文件，不包含子文件夹 |
+| `-o`, `--output` | `output` | 保存 JSON 的文件夹，不存在时自动创建 |
+| `-l`, `--language` | 自动识别 | 语言代码，如 `zh`、`en` |
+| `--url` | `http://127.0.0.1:8000` | 服务地址，默认值会跟随 `TRANSCRIBE_HOST` 和 `TRANSCRIBE_PORT` |
+| `--timeout` | 不限时 | 等待响应的超时秒数 |
+
+输出文件夹里已有的同名 JSON 文件会被覆盖。某个文件转写失败时，脚本会打印错误并继续处理其余文件，最后以非零状态码退出。
+
 ## 配置
 
 通过环境变量修改配置，例如：
@@ -169,17 +195,20 @@ TRANSCRIBE_MODEL=small TRANSCRIBE_PORT=9000 uv run transcribe
 
 ```text
 src/transcribe/
-├── __init__.py           # 启动入口
-├── app.py                # HTTP 接口
-├── config.py             # 配置读取
-└── transcriber.py        # Whisper 转写逻辑
+├── __init__.py                 # 启动入口
+├── app.py                      # HTTP 接口
+├── config.py                   # 配置读取
+└── transcriber.py              # Whisper 转写逻辑
+scripts/
+└── transcribe_to_json.py       # 调用接口并把结果保存为 JSON
 tests/
-├── fixtures/             # 测试用的示例音频
-├── test_app.py           # 接口测试
-├── test_transcriber.py   # 转写逻辑测试
-└── test_integration.py   # 使用真实模型的集成测试
-.github/workflows/ci.yml  # GitHub Actions 自动检查流程
-pyproject.toml            # 项目依赖和工具配置
+├── fixtures/                   # 测试用的示例音频
+├── test_app.py                 # 接口测试
+├── test_transcriber.py         # 转写逻辑测试
+├── test_transcribe_to_json.py  # 脚本测试
+└── test_integration.py         # 使用真实模型的集成测试
+.github/workflows/ci.yml        # GitHub Actions 自动检查流程
+pyproject.toml                  # 项目依赖和工具配置
 ```
 
 ## 开发

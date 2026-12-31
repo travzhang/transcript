@@ -10,3 +10,6 @@ wheels/
 .venv
 
 .idea
+
+# 脚本默认的输出文件夹
+/output/
