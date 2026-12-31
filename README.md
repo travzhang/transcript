@@ -6,7 +6,7 @@
 - 在搭载 Apple 芯片的 Mac 上自动使用 GPU 加速
 - 支持 ffmpeg 能解码的常见音视频格式，如 mp3、m4a、wav、mp4
 - 可自动识别语言，也可手动指定
-- 支持通过 SSE 逐段返回结果，并可限制每段文字的长度
+- 支持通过 SSE 逐段返回结果
 - 自带网页调试界面，可以直接在浏览器里上传文件试用
 
 ## 快速开始
@@ -82,7 +82,6 @@ curl http://127.0.0.1:8000/health
 | --- | --- | --- |
 | `file` | 是 | 音频或视频文件 |
 | `language` | 否 | 语言代码，如 `zh`（中文）、`en`（英文）、`ja`（日文）。不填则自动识别 |
-| `max_length` | 否 | 每段文字的最大字符数，默认为 `0`，即不限制。详见[限制每段长度](#限制每段长度) |
 
 指定语言的示例：
 
@@ -119,7 +118,7 @@ curl -F "file=@meeting.mp3" -F "language=zh" http://127.0.0.1:8000/transcription
 
 ### `POST /transcriptions/stream`
 
-通过 SSE（Server-Sent Events）逐段返回结果，不必等整个文件转写完成。参数与 `/transcriptions` 相同，只是 `max_length` 默认为 `16`。
+通过 SSE（Server-Sent Events）逐段返回结果，不必等整个文件转写完成。参数与 `/transcriptions` 相同。
 
 ```bash
 curl -N -F "file=@tests/fixtures/speech.m4a" http://127.0.0.1:8000/transcriptions/stream
@@ -132,13 +131,7 @@ event: start
 data: {"language": "en", "duration": 2.671}
 
 event: segment
-data: {"start": 0.0, "end": 0.8, "text": "the quick brown"}
-
-event: segment
-data: {"start": 0.8, "end": 1.54, "text": "fox jumps over"}
-
-event: segment
-data: {"start": 1.54, "end": 2.4, "text": "the lazy dog."}
+data: {"start": 0.0, "end": 2.4, "text": "the quick brown fox jumps over the lazy dog."}
 
 event: end
 data: {"text": "the quick brown fox jumps over the lazy dog."}
@@ -156,22 +149,13 @@ data: {"text": "the quick brown fox jumps over the lazy dog."}
 - 客户端断开连接后，服务会停止转写该文件。
 - 浏览器自带的 `EventSource` 只支持 GET 请求，无法上传文件，网页中请使用 `fetch` 读取响应流。
 
-### 限制每段长度
-
-`max_length` 按字符计数，而不是按字节：一个汉字、假名、字母、标点或空格都算 1 个字符。例如 `16` 表示日语每段最多 16 个字，英语则大约只有 3 个单词，建议设为 `42` 左右。
-
-这是 whisper.cpp 的实验性功能，只按长度切分，不考虑语义：
-
-- 中文、日语等单词间没有空格的语言，可能会在词语中间切开，标点也可能出现在下一段开头。
-- 英语等语言只在空格处切分，因此单个较长的单词可能超出限制。
-
 ### 错误码
 
 | 状态码 | 原因 |
 | --- | --- |
 | `400` | 文件为空，或文件中没有可解码的音频 |
 | `413` | 文件超过大小限制 |
-| `422` | 未上传文件，或参数无效，如语言代码不受支持 |
+| `422` | 未上传文件，或语言代码不受支持 |
 
 错误信息位于返回内容的 `detail` 字段中：
 
@@ -188,7 +172,7 @@ data: {"text": "the quick brown fox jumps over the lazy dog."}
 | `transcribe_to_json.py` | `/transcriptions` | 等每个文件转写完成后保存结果 |
 | `transcribe_stream_to_json.py` | `/transcriptions/stream` | 边转写边打印识别出的分段，完成后保存结果 |
 
-两个脚本的参数和 JSON 格式相同，只是每段长度的默认值不同。
+两个脚本的参数和 JSON 格式相同。
 
 ```bash
 # 转写单个文件，结果保存到 output/meeting.json
@@ -201,8 +185,8 @@ uv run scripts/transcribe_to_json.py meeting.mp3 -o results -l zh
 uv run scripts/transcribe_to_json.py a.mp3 b.mp4
 uv run scripts/transcribe_to_json.py recordings/
 
-# 实时查看识别结果，每段最多 20 个字符
-uv run scripts/transcribe_stream_to_json.py meeting.mp3 -l ja -m 20
+# 实时查看识别结果
+uv run scripts/transcribe_stream_to_json.py meeting.mp3 -l ja
 ```
 
 | 参数 | 默认值 | 说明 |
@@ -210,7 +194,6 @@ uv run scripts/transcribe_stream_to_json.py meeting.mp3 -l ja -m 20
 | `路径` | 必填 | 一个或多个文件或文件夹。传入文件夹时只处理其中常见格式的音视频文件，不包含子文件夹 |
 | `-o`, `--output` | `output` | 保存 JSON 的文件夹，不存在时自动创建 |
 | `-l`, `--language` | 自动识别 | 语言代码，如 `zh`、`en` |
-| `-m`, `--max-length` | 普通脚本为 `0`，流式脚本为 `16` | 每段文字的最大字符数，`0` 表示不限制 |
 | `--url` | `http://127.0.0.1:8000` | 服务地址，默认值会跟随 `TRANSCRIBE_HOST` 和 `TRANSCRIBE_PORT` |
 | `--timeout` | 不限时 | 等待服务返回数据的超时秒数 |
 

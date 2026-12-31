@@ -28,7 +28,7 @@ def transcribe(path: Path, args: argparse.Namespace) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     description = "调用普通转写接口，把识别结果保存为 JSON 文件。"
-    return run(parse_args(argv, description, default_max_length="0"), transcribe)
+    return run(parse_args(argv, description), transcribe)
 
 
 if __name__ == "__main__":

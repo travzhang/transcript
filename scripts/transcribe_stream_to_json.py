@@ -1,7 +1,7 @@
 """调用 SSE 流式转写接口，实时打印识别出的分段，最后把结果保存为 JSON 文件。
 
 用法示例：
-    uv run scripts/transcribe_stream_to_json.py meeting.mp3 -o output -l ja -m 16
+    uv run scripts/transcribe_stream_to_json.py meeting.mp3 -o output -l ja
 """
 
 import argparse
@@ -52,7 +52,7 @@ def transcribe(path: Path, args: argparse.Namespace) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     description = "调用 SSE 流式转写接口，实时打印分段，并把结果保存为 JSON 文件。"
-    return run(parse_args(argv, description, default_max_length="16"), transcribe)
+    return run(parse_args(argv, description), transcribe)
 
 
 if __name__ == "__main__":

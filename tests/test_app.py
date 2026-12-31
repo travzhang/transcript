@@ -29,16 +29,12 @@ class FakeTranscriber:
     def __init__(self) -> None:
         self.calls: list[tuple[bytes, str | None]] = []
         self.paths: list[Path] = []
-        self.max_lengths: list[int] = []
         self.error: Exception | None = None
         self.stream_error: Exception | None = None
 
-    def transcribe(
-        self, path: Path, language: str | None = None, max_length: int = 0
-    ) -> Transcription:
+    def transcribe(self, path: Path, language: str | None = None) -> Transcription:
         self.calls.append((path.read_bytes(), language))
         self.paths.append(path)
-        self.max_lengths.append(max_length)
         if self.error:
             raise self.error
         return Transcription(
@@ -49,9 +45,9 @@ class FakeTranscriber:
         )
 
     def stream(
-        self, path: Path, language: str | None = None, max_length: int = 0
+        self, path: Path, language: str | None = None
     ) -> AsyncIterator[StreamEvent]:
-        result = self.transcribe(path, language, max_length)
+        result = self.transcribe(path, language)
 
         async def events() -> AsyncIterator[StreamEvent]:
             yield StreamStart(result.language, result.duration)
@@ -190,39 +186,6 @@ def test_disconnecting_closes_stream(
             assert closed.wait(timeout=5)
     finally:
         gc.enable()
-
-
-@pytest.mark.parametrize(
-    ("url", "data", "expected"),
-    [
-        ("/transcriptions", {}, 0),
-        ("/transcriptions", {"max_length": "20"}, 20),
-        ("/transcriptions/stream", {}, 16),
-        ("/transcriptions/stream", {"max_length": "0"}, 0),
-    ],
-)
-def test_passes_max_length(
-    client: TestClient,
-    transcriber: FakeTranscriber,
-    url: str,
-    data: dict[str, str],
-    expected: int,
-) -> None:
-    """每段的最大字符数会传给转写器；只有流式接口默认限制为 16。"""
-    response = client.post(url, files={"file": ("a.mp3", b"media")}, data=data)
-
-    assert response.status_code == 200
-    assert transcriber.max_lengths == [expected]
-
-
-@both_endpoints
-def test_rejects_negative_max_length(client: TestClient, url: str) -> None:
-    """最大字符数不能为负数。"""
-    response = client.post(
-        url, files={"file": ("a.mp3", b"media")}, data={"max_length": "-1"}
-    )
-
-    assert response.status_code == 422
 
 
 @both_endpoints

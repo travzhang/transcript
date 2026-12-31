@@ -203,37 +203,6 @@ def test_joins_segments(whisper: StubWhisper, model: str, tmp_path: Path) -> Non
     assert [segment.text for segment in result.segments] == ["hello", "world", "你好"]
 
 
-@pytest.mark.parametrize(("language", "split_on_word"), [("ja", False), ("en", True)])
-def test_limits_segment_length(
-    whisper: StubWhisper,
-    model: str,
-    tmp_path: Path,
-    language: str,
-    split_on_word: bool,
-) -> None:
-    """限制每段长度；只有单词间有空格的语言才按单词切分。"""
-    path = write_wav(tmp_path / "upload", seconds=1)
-
-    WhisperTranscriber(model).transcribe(path, language, max_length=16)
-
-    [(_, params)] = whisper.calls
-    assert params.max_len == 16
-    assert params.token_timestamps is True
-    assert params.split_on_word is split_on_word
-
-
-def test_does_not_limit_segment_length_by_default(
-    whisper: StubWhisper, model: str, tmp_path: Path
-) -> None:
-    """默认不限制每段长度。"""
-    path = write_wav(tmp_path / "upload", seconds=1)
-
-    WhisperTranscriber(model).transcribe(path)
-
-    [(_, params)] = whisper.calls
-    assert not hasattr(params, "max_len")
-
-
 def test_streams_events(whisper: StubWhisper, model: str, tmp_path: Path) -> None:
     """依次返回开始事件、各个分段和结束事件。"""
     whisper.segments = [(0, 50, b" hello"), (50, 100, b" world")]

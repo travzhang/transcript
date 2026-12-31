@@ -26,17 +26,13 @@ class FakeTranscriber:
 
     def __init__(self) -> None:
         self.calls: list[tuple[bytes, str | None]] = []
-        self.max_lengths: list[int] = []
         # 流式转写输出分段后的行为：抛出异常，或不发送结束事件
         self.stream_error: Exception | None = None
         self.skip_end = False
 
-    def transcribe(
-        self, path: Path, language: str | None = None, max_length: int = 0
-    ) -> Transcription:
+    def transcribe(self, path: Path, language: str | None = None) -> Transcription:
         content = path.read_bytes()
         self.calls.append((content, language))
-        self.max_lengths.append(max_length)
         if content == b"bad":
             raise InvalidMediaError("文件中没有可解码的音频")
         return Transcription(
@@ -47,9 +43,9 @@ class FakeTranscriber:
         )
 
     def stream(
-        self, path: Path, language: str | None = None, max_length: int = 0
+        self, path: Path, language: str | None = None
     ) -> AsyncIterator[StreamEvent]:
-        result = self.transcribe(path, language, max_length)
+        result = self.transcribe(path, language)
 
         async def events() -> AsyncIterator[StreamEvent]:
             yield StreamStart(result.language, result.duration)
@@ -109,35 +105,6 @@ def test_writes_json(
         "duration": 1.5,
         "segments": [{"start": 0.0, "end": 1.5, "text": "你好"}],
     }
-
-
-@pytest.mark.parametrize(
-    ("script", "options", "expected"),
-    [
-        (transcribe_to_json, [], 0),
-        (transcribe_to_json, ["-m", "20"], 20),
-        (transcribe_stream_to_json, [], 16),
-        (transcribe_stream_to_json, ["-m", "0"], 0),
-    ],
-)
-def test_passes_max_length(
-    script: ModuleType,
-    options: list[str],
-    expected: int,
-    url: str,
-    transcriber: FakeTranscriber,
-    tmp_path: Path,
-) -> None:
-    """未指定每段长度时使用接口的默认值。"""
-    media = tmp_path / "a.mp3"
-    media.write_bytes(b"media")
-
-    code = script.main(
-        [str(media), "-o", str(tmp_path / "out"), "--url", url, *options]
-    )
-
-    assert code == 0
-    assert transcriber.max_lengths == [expected]
 
 
 def test_stream_prints_segments(

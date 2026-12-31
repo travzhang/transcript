@@ -27,8 +27,6 @@ LANGUAGES = frozenset(
     whisper_cpp.whisper_lang_str(i)
     for i in range(whisper_cpp.whisper_lang_max_id() + 1)
 )
-# 书写时单词之间不加空格的语言：中文、粤语、日语、泰语、老挝语、缅甸语、高棉语、藏语
-UNSPACED_LANGUAGES = frozenset({"zh", "yue", "ja", "th", "lo", "my", "km", "bo"})
 # whisper.cpp 只根据开头 30 秒的音频识别语言
 LANGUAGE_DETECTION_SAMPLES = 30 * SAMPLE_RATE
 
@@ -75,17 +73,12 @@ StreamEvent = StreamStart | Segment | StreamEnd
 
 
 class Transcriber(Protocol):
-    """转写器需要实现的接口。
+    """转写器需要实现的接口。"""
 
-    max_length 为每段文字的最大字符数，0 表示不限制。
-    """
-
-    def transcribe(
-        self, path: Path, language: str | None = None, max_length: int = 0
-    ) -> Transcription: ...
+    def transcribe(self, path: Path, language: str | None = None) -> Transcription: ...
 
     def stream(
-        self, path: Path, language: str | None = None, max_length: int = 0
+        self, path: Path, language: str | None = None
     ) -> AsyncIterator[StreamEvent]:
         """解码音频后立即返回，识别结果通过返回的迭代器逐段给出。"""
         ...
@@ -118,22 +111,20 @@ class WhisperTranscriber:
         # 识别结果保存在模型的上下文中，因此同一时间只能处理一个请求。
         self._lock = threading.Lock()
 
-    def transcribe(
-        self, path: Path, language: str | None = None, max_length: int = 0
-    ) -> Transcription:
+    def transcribe(self, path: Path, language: str | None = None) -> Transcription:
         events: list[StreamEvent] = []
-        self._run(load_audio(path), language, max_length, events.append)
+        self._run(load_audio(path), language, events.append)
         start, *segments, end = events
         return Transcription(end.text, start.language, start.duration, segments)
 
     def stream(
-        self, path: Path, language: str | None = None, max_length: int = 0
+        self, path: Path, language: str | None = None
     ) -> AsyncIterator[StreamEvent]:
         # 在返回迭代器之前解码，调用方可以在开始输出前就得知文件无效
-        return self._stream(load_audio(path), language, max_length)
+        return self._stream(load_audio(path), language)
 
     async def _stream(
-        self, audio: np.ndarray, language: str | None, max_length: int
+        self, audio: np.ndarray, language: str | None
     ) -> AsyncIterator[StreamEvent]:
         """在单独的线程中推理，把产生的事件转交给事件循环。"""
         loop = asyncio.get_running_loop()
@@ -146,7 +137,7 @@ class WhisperTranscriber:
 
         def work() -> None:
             try:
-                self._run(audio, language, max_length, emit, cancelled.is_set)
+                self._run(audio, language, emit, cancelled.is_set)
             except Exception as exc:
                 emit(exc)
 
@@ -167,7 +158,6 @@ class WhisperTranscriber:
         self,
         audio: np.ndarray,
         language: str | None,
-        max_length: int,
         emit: Callable[[StreamEvent], None],
         is_cancelled: Callable[[], bool] = lambda: False,
     ) -> None:
@@ -199,12 +189,6 @@ class WhisperTranscriber:
 
             params = self._create_params(language, is_cancelled)
             whisper_cpp.assign_new_segment_callback(params, on_new_segments)
-            if max_length > 0:
-                params.max_len = max_length
-                # 限制长度依赖词级时间戳
-                params.token_timestamps = True
-                # 只在空格处切分，避免切断单词；没有空格的语言则可在任意词元间切分
-                params.split_on_word = language not in UNSPACED_LANGUAGES
             self._infer(params, audio)
 
         # 单词间的空格在各段开头，因此直接拼接各段的原始文本

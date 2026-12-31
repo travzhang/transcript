@@ -28,8 +28,6 @@ from transcribe.transcriber import (
 
 logger = logging.getLogger("uvicorn.error")
 
-# 流式接口默认的每段最大字符数
-DEFAULT_STREAM_MAX_LENGTH = 16
 EVENT_NAMES = {StreamStart: "start", Segment: "segment", StreamEnd: "end"}
 
 
@@ -76,19 +74,13 @@ def create_app(
 
     Language = Annotated[str | None, Depends(get_language)]
     Upload = Annotated[Path, Depends(save_upload)]
-    MaxLength = Annotated[
-        int, Form(ge=0, description="每段文字的最大字符数，0 表示不限制")
-    ]
 
     def start_stream(
-        request: Request,
-        language: Language,
-        path: Upload,
-        max_length: MaxLength = DEFAULT_STREAM_MAX_LENGTH,
+        request: Request, language: Language, path: Upload
     ) -> AsyncIterator[StreamEvent]:
         """开始流式转写。放在依赖中执行，文件无效时才能返回 400 状态码。"""
         try:
-            return request.app.state.transcriber.stream(path, language, max_length)
+            return request.app.state.transcriber.stream(path, language)
         except InvalidMediaError as exc:
             raise HTTPException(400, str(exc)) from exc
 
@@ -110,11 +102,11 @@ def create_app(
     # 普通的 `def` 会在线程池中运行，推理时不会阻塞事件循环。
     @app.post("/transcriptions", summary="转写音视频")
     def create_transcription(
-        request: Request, language: Language, path: Upload, max_length: MaxLength = 0
+        request: Request, language: Language, path: Upload
     ) -> Transcription:
         """上传音频或视频文件，返回识别出的文字和分段时间戳。"""
         try:
-            return request.app.state.transcriber.transcribe(path, language, max_length)
+            return request.app.state.transcriber.transcribe(path, language)
         except InvalidMediaError as exc:
             raise HTTPException(400, str(exc)) from exc
 

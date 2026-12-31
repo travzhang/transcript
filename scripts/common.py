@@ -96,13 +96,12 @@ def open_transcription(
 
     boundary = uuid.uuid4().hex
     head = ""
-    for name, value in (("language", args.language), ("max_length", args.max_length)):
-        if value is not None:
-            head += (
-                f"--{boundary}\r\n"
-                f'Content-Disposition: form-data; name="{name}"\r\n\r\n'
-                f"{value}\r\n"
-            )
+    if args.language:
+        head += (
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="language"\r\n\r\n'
+            f"{args.language}\r\n"
+        )
     # 服务端不使用文件名，这里用固定名称，避免特殊字符带来的问题
     head += (
         f"--{boundary}\r\n"
@@ -168,9 +167,7 @@ def write_json(target: Path, data: dict[str, Any]) -> None:
         tmp_path.unlink(missing_ok=True)
 
 
-def parse_args(
-    argv: list[str] | None, description: str, default_max_length: str
-) -> argparse.Namespace:
+def parse_args(argv: list[str] | None, description: str) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument(
         "inputs",
@@ -188,12 +185,6 @@ def parse_args(
     )
     parser.add_argument("-l", "--language", help="语言代码，如 zh、en；不填则自动识别")
     parser.add_argument(
-        "-m",
-        "--max-length",
-        type=int,
-        help=f"每段文字的最大字符数，0 表示不限制（默认：{default_max_length}）",
-    )
-    parser.add_argument(
         "--url", default=default_url(), help="服务地址（默认：%(default)s）"
     )
     parser.add_argument(
@@ -206,8 +197,6 @@ def parse_args(
     url = urlsplit(args.url)
     if url.scheme not in ("http", "https") or not url.hostname:
         parser.error(f"服务地址无效：{args.url}，应类似 http://127.0.0.1:8000")
-    if args.max_length is not None and args.max_length < 0:
-        parser.error("--max-length 不能小于 0")
     if args.timeout is not None and args.timeout <= 0:
         parser.error("--timeout 必须大于 0")
     return args
