@@ -14,7 +14,12 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      # 某个系统失败时，其他系统继续运行，方便判断是否为平台特有的问题
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -23,8 +28,17 @@ jobs:
         with:
           enable-cache: true
 
-      - name: 安装 ffmpeg
+      - name: 安装 ffmpeg（Linux）
+        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: 安装 ffmpeg（Windows）
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
+
+      - name: 安装 ffmpeg（macOS）
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg
 
       - name: 安装依赖
         run: uv sync --locked
@@ -42,7 +56,7 @@ jobs:
         uses: actions/cache@v6.1.0
         with:
           path: ~/.cache/whisper
-          key: whisper-cpp-tiny
+          key: whisper-cpp-tiny-${{ runner.os }}
 
       - name: 集成测试
         run: uv run pytest -m integration
