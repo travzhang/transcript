@@ -2,7 +2,8 @@
 
 一个在本地运行的语音转文字 HTTP 服务。上传音频或视频文件，即可获得识别出的文字、语言和带时间戳的分段结果。
 
-- 基于 [OpenAI Whisper](https://github.com/openai/whisper) 在本机完成识别，文件无需上传到第三方服务
+- 基于 [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 在本机完成识别，文件无需上传到第三方服务
+- 在搭载 Apple 芯片的 Mac 上自动使用 GPU 加速
 - 支持 ffmpeg 能解码的常见音视频格式，如 mp3、m4a、wav、mp4
 - 可自动识别语言，也可手动指定
 - 自带网页调试界面，可以直接在浏览器里上传文件试用
@@ -40,7 +41,7 @@ uv sync
 uv run transcribe
 ```
 
-首次启动时会自动下载 Whisper 模型（默认的 `turbo` 模型约 1.6 GB），请耐心等待。模型保存在 `~/.cache/whisper`，之后启动无需重新下载。终端出现 `Uvicorn running on http://127.0.0.1:8000` 即表示启动成功，按 `Ctrl+C` 停止服务。
+首次启动时会自动从 Hugging Face 下载 Whisper 模型（默认的 `turbo` 模型约 1.6 GB），请耐心等待。模型保存在 `~/.cache/whisper`，之后启动无需重新下载。终端出现 `Uvicorn running on http://127.0.0.1:8000` 即表示启动成功，按 `Ctrl+C` 停止服务。
 
 如果只想快速体验，可以先用体积更小的 `tiny` 模型：
 
@@ -97,7 +98,7 @@ curl -F "file=@meeting.mp3" -F "language=zh" http://127.0.0.1:8000/transcription
   "segments": [
     {
       "start": 0.0,
-      "end": 2.48,
+      "end": 2.4,
       "text": "the quick brown fox jumps over the lazy dog."
     }
   ]
@@ -164,8 +165,8 @@ TRANSCRIBE_MODEL=small TRANSCRIBE_PORT=9000 uv run transcribe
 
 | 环境变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `TRANSCRIBE_MODEL` | `turbo` | Whisper 模型名称，也可以填写本地模型文件的路径 |
-| `TRANSCRIBE_DEVICE` | 自动选择 | 推理设备，如 `cpu`、`cuda`。默认在 CUDA 可用时使用 GPU，否则使用 CPU |
+| `TRANSCRIBE_MODEL` | `turbo` | Whisper 模型名称，也可以填写本地 ggml 模型文件的路径 |
+| `TRANSCRIBE_DEVICE` | 自动选择 | 默认在 GPU 可用时使用 GPU，否则使用 CPU。设为 `cpu` 时只使用 CPU |
 | `TRANSCRIBE_MAX_UPLOAD_MB` | `500` | 上传文件的大小上限，单位为 MB |
 | `TRANSCRIBE_HOST` | `127.0.0.1` | 监听地址。默认只允许本机访问，设为 `0.0.0.0` 可允许其他设备访问 |
 | `TRANSCRIBE_PORT` | `8000` | 监听端口 |
@@ -176,13 +177,17 @@ TRANSCRIBE_MODEL=small TRANSCRIBE_PORT=9000 uv run transcribe
 
 带 `.en` 后缀的模型（如 `base.en`）只支持英文，转写中文时请选择不带该后缀的模型。
 
+如果内存或磁盘空间有限，可以使用量化模型，如 `large-v3-turbo-q5_0`。量化模型体积更小，但准确度可能略有下降。填写不存在的模型名称时，启动报错信息会列出全部可选模型。
+
+whisper.cpp 使用 ggml 格式的模型，不能加载 OpenAI Whisper 的 `.pt` 模型文件。
+
 ### 在 Linux 上使用 NVIDIA GPU
 
-为了减小安装体积，项目在 Linux 上默认安装 CPU 版的 PyTorch。如需使用 NVIDIA GPU：
+Linux 上默认安装的 `pywhispercpp`（whisper.cpp 的 Python 绑定）只支持 CPU。如需使用 NVIDIA GPU，请先安装 CUDA 和 C++ 编译工具，再从源码重新编译：
 
-1. 删除 `pyproject.toml` 中 `[tool.uv.sources]` 及其下方的 `torch = ...` 这一行
-2. 执行 `uv lock` 更新依赖锁定文件
-3. 执行 `uv sync` 重新安装依赖
+```bash
+GGML_CUDA=1 uv sync --reinstall-package pywhispercpp --no-binary-package pywhispercpp
+```
 
 ## 注意事项
 

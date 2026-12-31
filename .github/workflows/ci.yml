@@ -42,7 +42,7 @@ jobs:
         uses: actions/cache@v6.1.0
         with:
           path: ~/.cache/whisper
-          key: whisper-tiny
+          key: whisper-cpp-tiny
 
       - name: 集成测试
         run: uv run pytest -m integration

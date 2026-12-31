@@ -1,17 +1,17 @@
 [project]
 name = "transcribe"
 version = "0.1.0"
-description = "使用 Whisper 将音视频文件转写为文字的 HTTP 服务"
+description = "使用 whisper.cpp 将音视频文件转写为文字的 HTTP 服务"
 readme = "README.md"
 authors = [
     { name = "Travis Zhang", email = "wr.zhang25@gmail.com" }
 ]
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi>=0.169.1",
-    "openai-whisper>=20250625",
+    "fastapi==0.170.8",
+    "numpy>=2.0",
     "python-multipart>=0.0.37",
-    "torch>=2.16.0",
+    "pywhispercpp>=1.5.3",
     "uvicorn>=0.58.0",
 ]
 
@@ -32,16 +32,6 @@ markers = [
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
-
-# PyPI 上的 Linux 版 torch 自带 CUDA（体积达数 GB），这里默认安装 CPU 版。
-# 如需在 NVIDIA GPU 上运行，请删除下面的 [tool.uv.sources] 配置，再执行 uv lock。
-[tool.uv.sources]
-torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
-
-[[tool.uv.index]]
-name = "pytorch-cpu"
-url = "https://download.pytorch.org/whl/cpu"
-explicit = true
 
 [dependency-groups]
 dev = [

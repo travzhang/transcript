@@ -8,9 +8,9 @@ from dataclasses import dataclass
 class Settings:
     """服务运行配置。"""
 
-    # Whisper 模型名称，或本地模型文件的路径
+    # Whisper 模型名称，或本地 ggml 模型文件的路径
     model: str = "turbo"
-    # 推理设备，如 cpu、cuda；为 None 时自动选择
+    # 设为 cpu 时只用 CPU 推理；为 None 时优先使用 GPU
     device: str | None = None
     # 上传文件的大小上限，单位为 MB
     max_upload_mb: int = 500
